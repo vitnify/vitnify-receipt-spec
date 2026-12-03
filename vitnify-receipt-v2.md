@@ -39,7 +39,8 @@ model_digest = BLAKE3( "vitnify-receipt v2\x00"
 ```
 
 Fields are length-prefixed so concatenation is injective. `regime` (e.g.
-`vitni-regime-2`) names the numerical reduction contract the forward pass ran under;
+`vitni-regime-2.1`) names the numerical reduction contract the forward pass ran under and
+the rule for which tokens are recorded;
 binding it lets a verifier distinguish a **deliberate regime change** ("cannot replay
 under this engine") from tampering. Under a fixed regime the digest is reproducible
 **bit-for-bit across CPU vendors and instruction sets** — and, via the engine's Metal and
@@ -55,6 +56,11 @@ engine**: `inputs = (model_id, weights_hash, arch_hash, prompt_tokens, n_new_tok
 activation / intervention records are an available mode the shipped binary does not
 emit — so a different implementation producing the same tokens under the same regime
 yields the same digest.
+
+`output_tokens` MUST hold exactly the `n_new_tokens` generated tokens, starting with the
+**first** (the one predicted at the last prompt position). Regimes up to and including
+`vitni-regime-2` left that token out and recorded tokens 2 to n+1. `vitni-regime-2.1` fixes
+this; its arithmetic is the same as regime-2.
 
 The tier-1 digest is versioned independently of the receipt format. Tier-1 **v1**
 (`"vitnify-receipt v1\x00"`, no regime) is frozen and retained so pre-regime receipts —
@@ -113,7 +119,7 @@ hash  = BLAKE3(canonical_json(Event))          # prev = previous event's hash
 payload carries `{prompt_hash, tokens, seed, model_digest}` — so committing the
 event log (via `event_root` + `head_hash`) transitively binds every model step's
 computation into the receipt. It **should** also carry `regime` (the tier-1 numerical
-regime, e.g. `vitni-regime-2`) and `weights_hash` (the BLAKE3 of the model weights) — the
+regime, e.g. `vitni-regime-2.1`) and `weights_hash` (the BLAKE3 of the model weights) — the
 two engine inputs the `model_digest` depends on but that cannot be read back out of it.
 Both are already bound (they are folded into the digest); recording them as payload
 fields makes them **readable** too, so a level-2 verifier can report a **regime mismatch**
@@ -168,6 +174,10 @@ loaded weights: if either differs, report a **regime mismatch** or **wrong weigh
 the receipt was issued under a different numerical contract or against different weights,
 which this engine cannot reproduce — rather than a bare digest mismatch, which a regime
 change, a weights change, and tampering would all produce.
+
+A verifier MAY re-run a receipt under an older regime. It MUST NOT do so unless the caller
+asks, because the issuer picks the regime. For `vitni-regime-2` or earlier it MUST report
+that the first generated token is not committed.
 
 **Integrity vs. authority — a split verdict.** Level 1 answers two distinct questions,
 and a verifier reports them separately rather than collapsing them into one boolean:
@@ -255,18 +265,25 @@ model_id         tinyllama-1.1b-chat-Q4_K_M
 weights_hash     ab7591e1ec49cb5dce27865d31d436091a433a3e807e9920a572c42dda294b0d
 prompt           [1, 9038, 2501, 263, 931, 29892]      ("Once upon a time,")
 n_new            20
+regime           vitni-regime-2.1
+model_digest     e4b18429abbf09615a3d2f1f2dd72ad04f951a8d51156c8631653436e421fac6   (tier-1 v2, current)
+model_digest_v1  605edc139cc2f94fbfe15c77b62d310079ce46c09f817e133b1f588ed71c2fc1   (tier-1 v1, same tokens)
+```
+
+An implementation is conformant if it reproduces the v2 `model_digest` byte-for-bit under
+`vitni-regime-2.1`, on any hardware it supports.
+
+The frozen regime-2 values for this run, which leave out the first generated token, are:
+
+```
 regime           vitni-regime-2
-model_digest     7a2e28c94c351b8e303e0f8c12a719b8aaa2c94e7233a96b4348a7dc6d341730   (tier-1 v2, current)
+model_digest     7a2e28c94c351b8e303e0f8c12a719b8aaa2c94e7233a96b4348a7dc6d341730   (tier-1 v2, frozen)
 model_digest_v1  9c0754458633e863e0fb5bb2bd00df0d8b813934687b9a4097a1a9a4179f3b0f   (tier-1 v1, frozen)
 ```
 
-An implementation is conformant if it reproduces the v2 `model_digest` byte-for-bit —
-on any CPU vendor or instruction set, or GPU backend (Metal / CUDA) — under regime
-`vitni-regime-2`. The v1 digest is
-retained so receipts issued before the regime binding stay verifiable; the same
-reference run reproduces it exactly.
+They stay reproducible so receipts issued under them can still be checked.
 
-Under the prior regime `vitni-regime-1`, this same run's v2 `model_digest` was
+Under the earlier regime `vitni-regime-1`, this same run's v2 `model_digest` was
 `ffebe8620f3a78009317c2d72fcc373b4b3cd5c63ba424f6776a2007e119c88f`; the digest moved
 because the regime is bound, which is exactly the property that lets a verifier tell a
-regime change from tampering. The v1 digest above is unchanged across the two regimes.
+regime change from tampering. The v1 digest `9c0754…` is the same for regimes 1 and 2.
