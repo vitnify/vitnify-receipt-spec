@@ -3,6 +3,13 @@
 Version files in this spec are **frozen once published**; a new version is a new
 file. This log records the lineage.
 
+## `vitni-regime-2.1` (first token recorded) — unreleased
+
+- `output_tokens` must start at the first generated token. Regime-2 left it out.
+- Arithmetic, digest format and receipt format are unchanged.
+- New anchor `e4b18429…1fac6`; the regime-2 anchor `7a2e28c9…41730` is frozen.
+- Re-running old regimes is opt-in, and the missing token must be reported.
+
 ## tier-1 digest v2 (regime binding) — 2026-08-20
 
 The **tier-1 model-computation digest** advances to its own **v2** — a version line
